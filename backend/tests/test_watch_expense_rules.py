@@ -144,6 +144,50 @@ class WatchExpenseRulesTests(unittest.TestCase):
         self.gateway.history[0]["date"] = "2026-08-24"
         self.assertEqual(self.preview("25 mil Demo Plus")["error"], "possible_duplicate")
 
+    def test_queries_cards_and_price_changes_do_not_offer_new_expenses(self):
+        for text in ("no registres 20 mil taxi", "¿gasté 20 mil en taxi?",
+                     "20 mil taxi TC dos", "20 mil taxi TC4", "20 mil taxi T C tres",
+                     "actualiza Netflix a 20 mil", "corrigí 30 mil taxi", "aumentó Netflix a 20 mil",
+                     "20 mil recargo de Netflix", "25 mil taxi hace una semana",
+                     "20 mil taxi mes próximo", "20 mil taxi ayer, hoy", "20 mil taxi anoche"):
+            with self.subTest(text=text):
+                self.assertNotIn("plan", self.preview(text))
+        self.gateway.load_catalog.assert_not_called()
+
+    def test_monthly_service_links_and_price_changes_require_review(self):
+        body, result = confirmed_payload("25 mil Netflix", self.gateway)
+        plan = result["plan"]
+        row = dict(plan, type="withdrawal", date="2026-08-04", amount="25000",
+                   external_id="different", journal_id="42")
+        for link in ("subscription_id", "bill_id", "recurrence_id"):
+            for changed in ({}, {"amount": "21000"}, {"amount": "21000", "source_id": "6"}):
+                with self.subTest(link=link, changed=changed):
+                    self.gateway.history = [{**row, link: "5", **changed}]
+                    self.assertEqual(self.preview("25 mil Netflix")["error"], "possible_duplicate")
+                    self.assertFalse(expense.process_payload(body, self.gateway, dry_run=False)["write_committed"])
+                    self.assertFalse(self.gateway.created)
+        self.gateway.history = [row]
+        self.assertEqual(self.preview("25 mil Netflix")["error"], "possible_duplicate")
+        self.assertIn("plan", self.preview("25 mil Spotify"))
+        self.gateway.history = [dict(row, subscription_id="5", date="2026-07-04")]
+        self.assertIn("plan", self.preview("25 mil Netflix"))
+
+    def test_service_tier_and_other_repeat_purchases_are_distinct(self):
+        plan = self.preview("25 mil Netflix")["plan"]
+        row = dict(plan, type="withdrawal", date="2026-08-04", amount="25000",
+                   external_id="other", journal_id="42", subscription_id="5", description="Netflix +")
+        self.assertFalse(expense.possible_duplicate(plan, [row]))
+        taxi = self.preview("25 mil taxi")["plan"]
+        ride = dict(taxi, type="withdrawal", date="2026-08-04", amount="25000")
+        self.assertFalse(expense.possible_duplicate(taxi, [ride]))
+        self.assertTrue(expense.possible_duplicate(taxi, [dict(ride, subscription_id="5")]))
+
+    def test_ambiguous_merchant_never_silently_changes_the_payment_account(self):
+        for text in ("25 mil taxi en Nike", "25 mil taxi con Nicky", "25 mil taxi por Nike"):
+            with self.subTest(text=text):
+                self.assertEqual(self.preview(text)["error"], "ambiguous_account")
+        self.assertEqual(self.preview("25 mil taxi en Nequi")["plan"]["source_id"], "6")
+
     def test_ambiguous_templates_do_not_force_defaults(self):
         self.gateway.history = [HISTORY_ALMUERZO, dict(HISTORY_ALMUERZO, budget_id="8")]
         result = self.preview("42 mil almuerzo")

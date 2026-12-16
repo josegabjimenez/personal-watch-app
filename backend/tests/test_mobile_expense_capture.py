@@ -191,7 +191,7 @@ class MobileExpenseCaptureTests(unittest.TestCase):
         self.assertEqual(gateway.created, [])
 
     def test_nike_normalizes_only_in_payment_account_context(self):
-        gateway = FakeGateway(history=[HISTORY_ALMUERZO])
+        gateway = FakeGateway(history=[dict(HISTORY_ALMUERZO, source_id="6", source_name="Nequi")])
         result = expense.process_payload(payload("45 mil almuerzo por Nike"), gateway, dry_run=True)
         self.assertEqual(result["plan"]["source_name"], "Nequi")
 

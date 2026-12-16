@@ -36,7 +36,7 @@ MONEY_RE = re.compile(
     re.I,
 )
 CARD_OR_MULTIWRITE_RE = re.compile(
-    r"\b(?:fp|futuro\s+pago|tc\s*[123]|tarjeta|credito|crédito|cuotas?|"
+    r"\b(?:fp|futuro\s+pago|t\s*c(?:\s*\d+)?|tarjetas?|credito|crédito|cuotas?|"
     r"abono\s+a\s+tarjeta|pago\s+de\s+tarjeta)\b",
     re.I,
 )
@@ -47,6 +47,12 @@ NON_EXPENSE_FLOW_RE = re.compile(
     r"corrige|corregir|modifica|edita|elimina|borra|ajusta|cambia|divide|pendiente|presupuesto|saldo|"
     r"transfer[ií]|trans|pagare|pagar[eé]|voy\s+a|me\s+deben|me\s+pagaron|reembolsaron|devoluci[oó]n|recib[ií]|recurrencia|recurrente|programa|mensualmente)\b",
     re.I,
+)
+NON_PURCHASE_RE = re.compile(
+    r"[¿?]|\b(?:no|nunca|cancelar?|cuanto|cuantos|cuanta|cuantas|revisa|averigua|"
+    r"muestra|busca|reporte|historial|actualiz\w*|corrig\w*|correg\w*|modific\w*|"
+    r"subio|aumento|bajo\s+(?:el\s+precio|a\s+\d)|cambio\s+de\s+precio|recargos?|"
+    r"reembols\w*|me\s+devolvieron|liquidacion\s+neta|a\s+plazos)\b"
 )
 FOREIGN_CURRENCY_RE = re.compile(
     r"\b(?:usd|eur|gbp|mxn|brl|cad|aud|jpy|cny|chf|pen|clp|ars|uyu|"
@@ -426,7 +432,9 @@ def unsupported_reason(text: str) -> str | None:
         return "unsafe_override"
     if CARD_OR_MULTIWRITE_RE.search(text or ""):
         return "card_or_multiwrite_unsupported"
-    if NON_EXPENSE_FLOW_RE.search(text or ""):
+    # Only unambiguous new purchases belong in the simple-expense flow.
+    instruction = re.split(r"\b(?:notes|notas?)\s*:", text or "", maxsplit=1, flags=re.I)[0]
+    if NON_EXPENSE_FLOW_RE.search(text or "") or NON_PURCHASE_RE.search(fold_text(instruction)):
         return "non_expense_flow_unsupported"
     if FOREIGN_CURRENCY_RE.search(text or ""):
         return "foreign_currency_unsupported"
@@ -491,8 +499,8 @@ def parse_transaction_date(text: str, created_at: str | None) -> tuple[str | Non
     if len(weekdays) > 1 or (weekdays and re.search(r"\b(?:ayer|hoy)\b", fold_text(text))):
         return None, "explicit_date_requires_confirmation"
     if EXPLICIT_DATE_RE.search(text) or re.search(
-        r"\b(?:manana|anteayer|pasad[oa]|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b", fold_text(text)
-    ) or {"ayer", "hoy"} <= set(fold_text(text).split()):
+        r"\b(?:anoche|manana|anteayer|antier|pasad[oa]|proxim[oa]|hace|semana|mes|ano|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b", fold_text(text)
+    ) or len(re.findall(r"\b(?:ayer|hoy)\b", fold_text(text))) > 1:
         return None, "explicit_date_requires_confirmation"
     try:
         instant = datetime.fromisoformat(str(created_at or "").replace("Z", "+00:00"))
@@ -843,6 +851,14 @@ def build_plan(payload: dict[str, Any], gateway: Any) -> dict[str, Any]:
 
     past = [row for row in history if str(row.get("date") or "")[:10] <= transaction_date]
     metadata, history_error = infer_from_history(concept, past, catalog)
+    # Dictation may produce a brand or a person's name. Only a payment cue
+    # and consistent equivalent history can turn this into an account alias.
+    if re.search(r"\b(?:nike|nicky)\b", fold_text(" ".join(ACCOUNT_CLAUSE_RE.findall(text)))):
+        origins = {str(row.get("source_id") or "") for row in past
+                   if history_compatible(concept, row, expected) and similarity_score(concept, row)}
+        if (not metadata or origins != {str(source["id"])}
+                or not re.search(r"\b(?:por|desde|con)\s+(?:nike|nicky)\b", fold_text(text))):
+            return needs_confirmation("¿Desde qué cuenta pagaste?", error="ambiguous_account")
     # A trailing Plus is a separate service tier. Require the actual template,
     # never the similarly named base product or a hard-coded payment source.
     if concept.endswith(" +"):
@@ -942,20 +958,30 @@ def _normalized_tags(value: Any) -> tuple[str, ...] | None:
 
 
 def possible_duplicate(plan: dict[str, Any], history: list[dict[str, Any]]) -> bool:
-    return any(
-        fold_text(row.get("type")) == "withdrawal"
-        and row.get("currency_code") == "COP"
-        and (
-            str(row.get("date") or "")[:10] == plan["date"]
-            or (str(row.get("date") or "")[:7] == plan["date"][:7]
-                and (row.get("recurrence_id") or row.get("bill_id")))
-        )
-        and _amount_int(row.get("amount")) == plan["amount_cop"]
-        and str(row.get("source_id")) == plan["source_id"]
-        and str(row.get("destination_id")) == plan["destination_id"]
-        and semantic_tokens(row.get("description")) == semantic_tokens(plan["description"])
-        for row in history
-    )
+    """Hold a possible repeat for review, without editing or deleting it."""
+    title = plan["description"]
+    monthly_service = fold_text(plan.get("category_name")) == "subscriptions"
+    for row in history:
+        day = str(row.get("date") or "")[:10]
+        if (fold_text(row.get("type")) != "withdrawal" or row.get("currency_code") != "COP"
+                or day[:7] != plan["date"][:7]):
+            continue
+        previous = str(row.get("description") or "")
+        if semantic_tokens(previous) != semantic_tokens(title):
+            continue
+        # '+' disappears in tokenization and must not collapse service tiers.
+        if previous.strip().endswith("+") != title.strip().endswith("+"):
+            continue
+        linked = any(row.get(key) for key in ("recurrence_id", "bill_id", "subscription_id"))
+        same_accounts = (str(row.get("source_id")) == plan["source_id"]
+                         and str(row.get("destination_id")) == plan["destination_id"])
+        if same_accounts and _amount_int(row.get("amount")) == plan["amount_cop"] and (day == plan["date"] or linked):
+            return True
+        # A changed price or payment account can be a correction of a monthly
+        # charge. Require review even if the original payment was manual.
+        if monthly_service and (linked or same_accounts) and fold_text(previous) == fold_text(title):
+            return True
+    return False
 
 
 def plan_still_current(plan: dict[str, Any], gateway: Any) -> bool:
