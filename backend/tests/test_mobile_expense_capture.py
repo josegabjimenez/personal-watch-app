@@ -81,7 +81,13 @@ class FakeGateway:
         self.catalog_calls += 1
         return CATALOG
 
-    def search_transactions(self, _query):
+    def budget_available(self, budget_id, transaction_date):
+        return True
+
+    def read_journal(self, group_id, journal_id):
+        return next(row for row in self.existing + self.created if row.get("group_id") == group_id and row["journal_id"] == journal_id)
+
+    def search_transactions(self, _query, transaction_date):
         self.search_calls += 1
         return self.history
 
@@ -123,7 +129,7 @@ def confirmed_payload(
 HISTORY_ALMUERZO = {
     "journal_id": "701",
     "type": "withdrawal",
-                "currency_code": "COP",
+    "currency_code": "COP",
     "description": "Almuerzos",
     "source_id": "4",
     "source_name": "Cash",
@@ -185,7 +191,7 @@ class MobileExpenseCaptureTests(unittest.TestCase):
         self.assertEqual(gateway.created, [])
 
     def test_nike_normalizes_only_in_payment_account_context(self):
-        gateway = FakeGateway(history=[HISTORY_ALMUERZO])
+        gateway = FakeGateway(history=[dict(HISTORY_ALMUERZO, source_id="6", source_name="Nequi")])
         result = expense.process_payload(payload("45 mil almuerzo por Nike"), gateway, dry_run=True)
         self.assertEqual(result["plan"]["source_name"], "Nequi")
 
@@ -211,7 +217,7 @@ class MobileExpenseCaptureTests(unittest.TestCase):
         self.assertEqual(plan["budget_name"], "Mercado")
         self.assertEqual(plan["tags"], ["Mercado"])
 
-    def test_reviewed_mapping_resolves_ambiguous_history_without_guessing_ids(self):
+    def test_explicit_market_excludes_incompatible_history(self):
         conflicting = [
             {
                 **HISTORY_ALMUERZO,
@@ -242,13 +248,13 @@ class MobileExpenseCaptureTests(unittest.TestCase):
         self.assertEqual(result["plan"]["destination_id"], "71")
         self.assertEqual(result["plan"]["category_name"], "Home")
         self.assertEqual(result["plan"]["budget_name"], "Mercado")
-        self.assertEqual(result["plan"]["evidence"], "reviewed_mapping")
+        self.assertEqual(result["plan"]["evidence"], "history")
 
     def test_unknown_concept_needs_confirmation_and_does_not_write(self):
         gateway = FakeGateway()
         result = expense.process_payload(payload("45 mil objeto misterioso"), gateway, dry_run=True)
         self.assertEqual(result["decision"], "needs_confirmation")
-        self.assertIn("categor", result["question"].lower())
+        self.assertEqual(result["question"], "¿Qué producto o servicio pagaste?")
         self.assertEqual(gateway.created, [])
 
     def test_dry_run_never_calls_create(self):

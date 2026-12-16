@@ -311,6 +311,13 @@ private final class PersonalWatchSyntheticSession: URLSessioning {
                 body["plan"] = ["would_write": true, "side_effects": ["firefly.withdrawal.write"]]
                 body["external_ids"] = ["firefly_journal_id": "synthetic-journal"]
             } else {
+                if scenario == "expense_clarification" {
+                    body["status"] = "needs_input"
+                    body["write_committed"] = false
+                    body["question"] = "¿Qué compraste?"
+                    body["plan"] = ["would_write": false, "side_effects": []]
+                    return try response(body, status: 200, url: url)
+                }
                 if scenario == "expense_unsafe_preview", payload.capture.text == "45 mil en taxi" {
                     // Reproduce the disabled-domain HTTP 200 shape: a dry-run
                     // plan without a confirmation token for a live preview request.
@@ -328,8 +335,8 @@ private final class PersonalWatchSyntheticSession: URLSessioning {
                 body["confirmation_token"] = "synthetic-ui-confirmation-token"
                 body["confirmation"] = ["amount_cop": 45000, "description": "Uber",
                                          "source_name": "Efectivo", "category_name": "Transporte",
-                                         "budget_name": "Movilidad"]
-                body["display_message"] = "Revisa $45.000 COP · Uber · Efectivo · Transporte · Movilidad"
+                                         "budget_name": "Movilidad", "date": "2026-08-30"]
+                body["display_message"] = "Confirma $45.000 · Efectivo"
                 body["plan"] = ["would_write": false, "side_effects": []]
             }
         default:

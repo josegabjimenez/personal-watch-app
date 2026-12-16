@@ -100,3 +100,31 @@ python3 -B apple/PersonalWatchApp/Verification/verify_watch_simulator_storage.py
 ```
 
 `PWA_QA_CASE_ROOT` must be the target simulator app's `tmp/PersonalWatchSyntheticUI` directory. Missing positive-control audit files fail request-count checks. Screenshots remain in the XCTest result bundle. These tests verify Watch UI and durable local behavior; real private-network DNS, Siri routing, notification delivery and physical installation need separate evidence.
+
+## Visual review before installation
+
+For each interface change, use synthetic simulator tests to capture the affected screens and deliver the images or a short recording in chat. Include one important alternate path. Check that actions, amounts and messages stay readable at Watch size. Keep generated artifacts private.
+
+For Gasto, use the isolated, paired QA simulators described above, with a matching companion app already installed on the simulated iPhone. Set `PWA_QA_PHONE_ID` and `PWA_QA_WATCH_ID` to their simulator UUIDs. Run this from the repository root in Bash.
+
+```bash
+set -eu
+export DEVELOPER_DIR=/Applications/Xcode-27.2.app/Contents/Developer
+cd apple/PersonalWatchApp
+review=$(mktemp -d /private/tmp/pwa-review.XXXXXX)
+xcodegen generate
+xcodebuild test -project PersonalWatchApp.xcodeproj -scheme PersonalWatchAppiOS \
+  -destination "platform=iOS Simulator,id=${PWA_QA_PHONE_ID}" -parallel-testing-enabled NO \
+  -only-testing:PersonalWatchAppUITests/PersonalWatchAppUITests/testExpenseRequiresExplicitConfirmationBeforeCommit \
+  -only-testing:PersonalWatchAppUITests/PersonalWatchAppUITests/testExpenseClarificationPreservesText \
+  -resultBundlePath "$review/iPhone.xcresult" CODE_SIGNING_ALLOWED=NO
+xcodebuild test -project PersonalWatchApp.xcodeproj -scheme PersonalWatchAppWatch \
+  -destination "platform=watchOS Simulator,id=${PWA_QA_WATCH_ID}" -parallel-testing-enabled NO \
+  -only-testing:PersonalWatchAppWatchUITests/PersonalWatchAppWatchUITests/testExpensePreviewNeedsExplicitConfirmationAndCommitsOnce \
+  -only-testing:PersonalWatchAppWatchUITests/PersonalWatchAppWatchUITests/testExpenseClarificationPreservesTextWithoutConfirmation \
+  -resultBundlePath "$review/Watch.xcresult" CODE_SIGNING_ALLOWED=NO
+python3 -B Verification/export_expense_review.py --watch "$review/Watch.xcresult" \
+  --iphone "$review/iPhone.xcresult" --version '0.3.7 (13)' --output "$review/gallery"
+```
+
+Supply the version and build tested on both simulators. The exporter checks each platform and test result, selects only the ten named PNG attachments, and creates a self-contained Gasto.html alongside the originals in a fresh folder. Copy the reviewed files to private project storage for sharing in chat. These four focused tests use a synthetic transport and keyboard entry. They cover the visible flow independently of speech recognition, pairing, network reachability and accounting.

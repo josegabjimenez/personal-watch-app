@@ -28,6 +28,7 @@ PURE_UI = {
     "testUnconfiguredWatchChecksWithoutSending",
 }
 POST_COUNTS = {
+    "testExpenseClarificationPreservesTextWithoutConfirmation": 1,
     "testGroceryCommitClearsEditor": 1,
     "testGrocerySixthExplicitRetryPreservesOriginalAndDistinctDraft": 6,
     "testReminderShowsBogotaScheduleWithNotificationStillPending": 1,
@@ -204,6 +205,11 @@ def validate_case(method, case_id, root):
                 and preview["last_response"]["confirmation_token"] == token
                 and preview["last_response"]["operation_id"] == "exp_" + "8" * 32,
                 "Cancelled preview incorrectly remained active or changed")
+    if method == "testExpenseClarificationPreservesTextWithoutConfirmation":
+        require(len(rows) == 1 and rows[0]["payload"]["capture"]["text"] == "27 mil en tienda"
+                and rows[0]["last_response"]["status"] == "needs_input"
+                and rows[0]["last_response"]["write_committed"] is False
+                and not rows[0]["payload"]["context"]["user_confirmation"], "Clarification changed identity or wrote")
     if method == "testEligibleBulkRetryUsesOriginalAndThenBecomesNoOp":
         require(len(rows) == 1 and rows[0]["status"] == "sent" and rows[0]["attempts"] == 2, "Bulk replay changed identity")
         require(posts[0]["request_id"] == posts[1]["request_id"] and posts[0]["body_sha256"] == posts[1]["body_sha256"],

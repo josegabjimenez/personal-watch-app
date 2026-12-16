@@ -55,7 +55,13 @@ class FakeFirefly:
     def load_catalog(self):
         return CATALOG
 
-    def search_transactions(self, _query):
+    def budget_available(self, budget_id, transaction_date):
+        return True
+
+    def read_journal(self, group_id, journal_id):
+        return next(row for row in self.records if row.get("group_id") == group_id and row["journal_id"] == journal_id)
+
+    def search_transactions(self, _query, transaction_date):
         return []
 
     def find_by_external_id(self, external_id, _date):

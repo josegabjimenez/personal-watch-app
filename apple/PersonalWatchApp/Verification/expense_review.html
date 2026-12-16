@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Gasto · Personal Watch App {{version}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#111113;color:#f8f8fa;font:17px/1.5 -apple-system,BlinkMacSystemFont,system-ui,sans-serif}
+main,nav{max-width:850px;margin:auto;padding:0 24px}
+header{padding:38px 0 18px}
+small,b{font-size:13px;font-weight:600;letter-spacing:.04em}
+small,p{color:#bebec5}
+b{color:#ff8587}
+h1,h2,p{margin:0}
+h1{font-size:clamp(38px,6vw,55px);letter-spacing:-.045em;line-height:1.12;margin:8px 0}
+h2{font-size:clamp(24px,4vw,34px);letter-spacing:-.03em;line-height:1.13;margin:9px 0}
+nav{position:sticky;z-index:1;top:0;background:#111113f5;padding:12px 0;display:flex;gap:4px}
+label{cursor:pointer;display:block;padding:8px 22px;border-radius:24px;font-size:15px;font-weight:600;background:#2d2d32}
+input{position:absolute;opacity:0;width:1px;height:1px}
+#watch:checked~nav [for=watch],#phone:checked~nav [for=phone]{background:#f8f8fa;color:#161616}
+#watch:focus-visible~nav [for=watch],#phone:focus-visible~nav [for=phone]{outline:3px solid #ff8587}
+#watch:checked~article .iPhone,#phone:checked~article .Watch{display:none}
+article{padding:32px 0;display:grid;grid-template-columns:45% 1fr;gap:6%;align-items:center;border-top:1px solid #343439}
+.shots{display:grid;justify-items:center}
+img{display:block;max-width:100%;height:auto}
+.Watch{width:272px;border-radius:23% / 19%}
+.iPhone{width:248px;border-radius:32px}
+footer{padding:20px 0 46px;border-top:1px solid #343439}
+@media(max-width:620px){
+main{padding:0 20px}header{padding:24px 0 12px}
+article{display:flex;flex-direction:column-reverse;gap:22px;padding:26px 0 36px}
+.copy{width:100%}.Watch{width:min(70vw,266px)}.iPhone{width:min(68vw,245px)}
+p{font-size:16px}label{flex:1;text-align:center;padding:8px}
+}
+@media print{body{background:white;color:black}p,b,small{color:#444}nav{display:none}article{break-inside:avoid}}
+</style>
+<main>
+<header><small>Personal Watch App &nbsp; · &nbsp; {{version}}</small>
+<h1>Registrar un gasto</h1>
+<p>Capturas del simulador con datos ficticios. Ningún movimiento llegó a Firefly.</p></header>
+<input type="radio" name="platform" id="watch" checked>
+<input type="radio" name="platform" id="phone">
+<nav aria-label="Dispositivo"><label for="watch">Apple Watch</label><label for="phone">iPhone</label></nav>
+{{cards}}
+<footer><small>Revisión visual · Las imágenes muestran la interfaz. El dictado por voz y la conexión del reloj requieren una prueba física.</small></footer>
+</main>
+</html>

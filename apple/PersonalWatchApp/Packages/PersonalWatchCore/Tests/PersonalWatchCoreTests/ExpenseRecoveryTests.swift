@@ -166,6 +166,36 @@ final class ExpenseRecoveryTests: XCTestCase {
         FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathComponent("outbox.json")
     }
 
+    func testOnlySafeClarificationCanReuseOriginalDateWithFreshIdentity() throws {
+        let original = expense("preview-one", text: "ayer 23 mil en tienda")
+        var response = CaptureResponseV1(status: "needs_input", dryRun: false,
+            requestID: original.requestID, domain: original.route.domain.rawValue,
+            question: "¿Qué compraste?", writeCommitted: false, plan: .init(wouldWrite: false))
+        let saved = OutboxItem(payload: original, status: .sent, lastResponse: response,
+                               createdAt: now, updatedAt: now)
+        let draft = try XCTUnwrap(ExpenseClarification.latest(in: [saved]))
+        XCTAssertEqual(draft.text, original.capture.text)
+        XCTAssertEqual(draft.question, response.question)
+        var fresh = expense("preview-two", text: "ayer 23 mil en tienda por verduras")
+        fresh.createdAt = "2026-11-20T06:00:00Z"
+        let revised = draft.amending(fresh)
+        XCTAssertEqual(revised.createdAt, original.createdAt)
+        XCTAssertEqual(revised.requestID, fresh.requestID)
+        XCTAssertEqual(revised.capture, fresh.capture)
+        XCTAssertFalse(revised.context.userConfirmation)
+        var later = saved
+        later.status = .failed
+        XCTAssertNil(ExpenseClarification.latest(in: [saved, later]))
+        response.requestID = "someone-else"
+        XCTAssertNil(ExpenseClarification(payload: original, response: response))
+        response.requestID = original.requestID
+        response.writeCommitted = true
+        XCTAssertNil(ExpenseClarification(payload: original, response: response))
+        response.writeCommitted = false
+        let confirmation = expense(original.requestID, text: original.capture.text, confirm: true)
+        XCTAssertNil(ExpenseClarification(payload: confirmation, response: response))
+    }
+
     private func expense(_ id: String, text: String, confirm: Bool = false, cancel: Bool = false) -> CapturePayloadV1 {
         let capturedAt = now
         return CaptureFactory(appVersion: "synthetic", platform: "watchOS", osVersion: "synthetic",
