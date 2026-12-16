@@ -188,6 +188,37 @@ class WatchExpenseRulesTests(unittest.TestCase):
                 self.assertEqual(self.preview(text)["error"], "ambiguous_account")
         self.assertEqual(self.preview("25 mil taxi en Nequi")["plan"]["source_id"], "6")
 
+    def test_unbudgeted_transport_preserves_template_and_checks_current_limit(self):
+        self.catalog["accounts"].append({"id": "61", "type": "cash", "name": "Cash account"})
+        self.catalog["tags"].append({"id": "70", "name": "Demo"})
+        for title in ("Taxi", "Parqueadero"):
+            row = dict(HISTORY_ALMUERZO, description=title, category_id="2", category_name="Transport",
+                       destination_id="61", destination_name="Cash account", tags=["Demo"],
+                       budget_id=None, budget_name=None, date="2026-07-10")
+            self.gateway.history = [row]
+            plan = self.preview("21 mil " + title + " por Nequi")["plan"]
+            self.assertEqual((plan["budget_id"], plan["description"], plan["destination_id"],
+                              plan["source_id"], plan["tags"]), ("3", title, "61", "6", ["Demo"]))
+            self.assertIsNone(row["budget_id"])
+        body, _ = confirmed_payload("21 mil parqueadero", self.gateway)
+        self.gateway.budget_available = Mock(return_value=False)
+        self.assertEqual(self.preview("21 mil parqueadero")["error"], "budget_unavailable")
+        self.assertFalse(expense.process_payload(body, self.gateway, dry_run=False)["write_committed"])
+        self.assertFalse(self.gateway.created)
+
+    def test_missing_budget_does_not_replace_stale_or_conflicting_data(self):
+        row = dict(HISTORY_ALMUERZO, description="Taxi", category_id="2", category_name="Transport",
+                   destination_id="8", destination_name="Transport", budget_id=None, budget_name=None)
+        for change in ({"budget_id": "999"}, {"budget_name": "Retired"},
+                       {"category_id": "1", "category_name": "Food"}, {"destination_id": "999"}):
+            self.gateway.history = [dict(row, **change)]
+            self.assertNotIn("plan", self.preview("21 mil taxi"))
+        self.gateway.history = [row, dict(row, budget_id="8", budget_name="Buffer Imprevistos")]
+        self.assertEqual(self.preview("21 mil taxi")["error"], "ambiguous_history")
+        self.gateway.history = [row]
+        self.catalog["budgets"].append({"id": "888", "name": "Transporte", "active": True})
+        self.assertNotIn("plan", self.preview("21 mil taxi"))
+
     def test_ambiguous_templates_do_not_force_defaults(self):
         self.gateway.history = [HISTORY_ALMUERZO, dict(HISTORY_ALMUERZO, budget_id="8")]
         result = self.preview("42 mil almuerzo")

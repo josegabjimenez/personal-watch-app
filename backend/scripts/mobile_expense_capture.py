@@ -677,6 +677,13 @@ def infer_from_history(
     destination = expense_destination(row, catalog["accounts"])
     category = _resolve_row_id(row, "category_id", "category_name", catalog["categories"])
     budget = _resolve_row_id(row, "budget_id", "budget_name", catalog["budgets"])
+    # Older single rides may have a destination and category but no budget.
+    # Fill only a genuinely absent field. An obsolete reference must fail closed.
+    if (expected == "Transport" and destination and category and not budget
+            and not row.get("budget_id") and not row.get("budget_name")):
+        mapping = infer_known_mapping(concept, catalog)
+        if mapping and mapping["category_id"] == category[0]:
+            budget = (mapping["budget_id"], mapping["budget_name"])
     if not destination or not category or not budget:
         return None, "invalid_template"
     if expected in {"Market", "Pet"} and fold_text(category[1]) != ("home" if expected == "Market" else "pet"):
