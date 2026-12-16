@@ -242,14 +242,38 @@ final class PersonalWatchAppUITests: XCTestCase {
         XCTAssertTrue(failure.waitForExistence(timeout: 5))
     }
 
+    func testExpenseClarificationPreservesText() {
+        launch(scenario: "expense_clarification")
+        enterCapture("expense", text: "27 mil en tienda")
+        app.buttons["capture.send"].tap()
+        XCTAssertTrue(app.staticTexts["expense.clarification"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["capture.text"].value as? String, "27 mil en tienda")
+        XCTAssertFalse(app.buttons["expense.confirm"].exists)
+        captureReview("05-clarification")
+    }
+
     func testExpenseRequiresExplicitConfirmationBeforeCommit() {
         launch()
-        requestExpensePreview()
+        enterCapture("expense", text: "45 mil en Uber")
+        captureReview("01-entry")
+        app.buttons["capture.send"].tap()
+        XCTAssertTrue(app.buttons["expense.confirm"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["expense.cancel"].exists)
+        captureReview("02-preview")
+        let disclosure = app.buttons["expense.details"]
+        XCTAssertTrue(disclosure.waitForExistence(timeout: 5))
+        disclosure.tap()
+        let budget = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@ OR value == %@", "Movilidad", "Movilidad"
+        )).firstMatch
+        captureReview("03-details")
+        XCTAssertTrue(budget.waitForExistence(timeout: 5), app.debugDescription)
+        disclosure.tap()
         XCTAssertFalse(app.staticTexts["capture.status"].label.contains("Gasto registrado"))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Efectivo")).firstMatch.exists)
         app.buttons["expense.confirm"].tap()
         assertStatusContains("Gasto registrado")
+        captureReview("04-receipt")
         XCTAssertFalse(app.buttons["expense.confirm"].exists)
         relaunchAndOpenExpense()
         assertNoRestoredConfirmation()
@@ -361,6 +385,13 @@ final class PersonalWatchAppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["expense.confirm"].exists)
         relaunchAndOpenExpense()
         assertNoRestoredConfirmation()
+    }
+
+    private func captureReview(_ step: String) {
+        let shot = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        shot.name = "Review-iPhone-\(step).png"
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 
     private func launch(scenario: String = "normal") {

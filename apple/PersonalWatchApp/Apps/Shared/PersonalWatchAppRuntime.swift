@@ -335,8 +335,8 @@ private final class PersonalWatchSyntheticSession: URLSessioning {
                 body["confirmation_token"] = "synthetic-ui-confirmation-token"
                 body["confirmation"] = ["amount_cop": 45000, "description": "Uber",
                                          "source_name": "Efectivo", "category_name": "Transporte",
-                                         "budget_name": "Movilidad"]
-                body["display_message"] = "Revisa $45.000 COP · Uber · Efectivo · Transporte · Movilidad"
+                                         "budget_name": "Movilidad", "date": "2026-08-30"]
+                body["display_message"] = "Confirma $45.000 · Efectivo"
                 body["plan"] = ["would_write": false, "side_effects": []]
             }
         default:

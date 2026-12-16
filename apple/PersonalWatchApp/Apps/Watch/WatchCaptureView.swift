@@ -33,9 +33,11 @@ struct WatchCaptureView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                Label(action.title, systemImage: action.symbolName)
-                    .font(.headline)
-                    .foregroundStyle(accent)
+                if action != .expense || (pendingExpenseConfirmation == nil && clarification == nil && statusMessage == nil) {
+                    Label(action.title, systemImage: action.symbolName)
+                        .font(.headline)
+                        .foregroundStyle(accent)
+                }
 
                 if let pending = pendingExpenseConfirmation {
                     VStack(alignment: .leading, spacing: 5) {
@@ -79,17 +81,12 @@ struct WatchCaptureView: View {
                     if showExpenseDetails {
                         Text("\(pending.summary.categoryName) · \(pending.summary.budgetName)")
                             .font(.footnote)
+                            .padding(.bottom, 18)
                     }
                 } else {
                     if let clarification, queuedPayload == nil {
                         Text(clarification.question)
                             .accessibilityIdentifier("expense.clarification")
-                        Button("Nuevo gasto") {
-                            self.clarification = nil
-                            text = ""
-                            statusMessage = nil
-                        }
-                        .disabled(isSaving)
                     }
                     TextField(prompt, text: $text)
                         .textInputAutocapitalization(.sentences)
@@ -114,6 +111,15 @@ struct WatchCaptureView: View {
                     .tint(accent)
                     .disabled(trimmedText.isEmpty || isSaving || queuedIsSending)
                     .accessibilityIdentifier("capture.send")
+
+                    if clarification != nil, queuedPayload == nil {
+                        Button("Nuevo gasto") {
+                            self.clarification = nil
+                            text = ""
+                            statusMessage = nil
+                        }
+                        .disabled(isSaving)
+                    }
 
                     if canStartAnotherGrocery {
                         Button("Otro artículo") {

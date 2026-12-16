@@ -60,12 +60,6 @@ struct IOSCaptureView: View {
                     if let clarification, queuedPayload == nil {
                         Text(clarification.question)
                             .accessibilityIdentifier("expense.clarification")
-                        Button("Nuevo gasto") {
-                            self.clarification = nil
-                            text = ""
-                            statusMessage = nil
-                        }
-                        .disabled(isBusy)
                     }
                     TextField(prompt, text: $text)
                         .accessibilityIdentifier("capture.text")
@@ -75,6 +69,15 @@ struct IOSCaptureView: View {
                     }
                     .accessibilityIdentifier("capture.send")
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || isBusy || deliveryInFlight)
+
+                    if clarification != nil, queuedPayload == nil {
+                        Button("Nuevo gasto") {
+                            self.clarification = nil
+                            text = ""
+                            statusMessage = nil
+                        }
+                        .disabled(isBusy)
+                    }
 
                     if (action == .reminder || action == .expense), queuedPayload != nil {
                         Button(action == .expense ? "Nuevo gasto" : "Nuevo recordatorio") {
