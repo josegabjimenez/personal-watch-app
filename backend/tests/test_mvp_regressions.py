@@ -345,7 +345,12 @@ class PersonalMVPRegressionTests(unittest.TestCase):
             def do_GET(self):
                 path = urlsplit(self.path).path
                 key = path.rsplit("/", 1)[-1]
-                if key in catalog:
+                if path == "/api/v1/budgets/12/limits":
+                    self.reply({"data": [{"id": "15", "attributes": {"currency_code": "COP",
+                                "start": "2026-08-01", "end": "2026-08-31"}}]})
+                elif path == "/api/v1/transactions/8001":
+                    self.reply({"data": self.transaction_rows()["data"][0]})
+                elif key in catalog:
                     self.reply({"data": [{"id": row["id"], "attributes": {name: value for name, value in row.items() if name != "id"}} for row in catalog[key]]})
                 else:
                     self.reply(self.transaction_rows())

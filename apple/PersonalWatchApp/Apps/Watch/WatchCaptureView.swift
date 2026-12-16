@@ -14,6 +14,8 @@ struct WatchCaptureView: View {
 
     @AppStorage("hermes.pseudonymousDeviceID") private var deviceID = ""
     @State private var text = ""
+    @State private var showExpenseDetails = false
+    @State private var clarification: ExpenseClarification?
     @State private var statusMessage: String?
     @State private var isSaving = false
     @State private var confirmationIsSending = false
@@ -42,9 +44,11 @@ struct WatchCaptureView: View {
                         Text(pending.summary.description)
                         Text(pending.summary.sourceName)
                             .foregroundStyle(.secondary)
-                        Text("\(pending.summary.categoryName) · \(pending.summary.budgetName)")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        if let date = pending.summary.date {
+                            Text(date)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
 
                     Button {
@@ -68,7 +72,25 @@ struct WatchCaptureView: View {
                     .buttonStyle(.bordered)
                     .disabled(isSaving)
                     .accessibilityIdentifier("expense.cancel")
+                    Button(showExpenseDetails ? "Ocultar detalles" : "Detalles") {
+                        showExpenseDetails.toggle()
+                    }
+                    .accessibilityIdentifier("expense.details")
+                    if showExpenseDetails {
+                        Text("\(pending.summary.categoryName) · \(pending.summary.budgetName)")
+                            .font(.footnote)
+                    }
                 } else {
+                    if let clarification, queuedPayload == nil {
+                        Text(clarification.question)
+                            .accessibilityIdentifier("expense.clarification")
+                        Button("Nuevo gasto") {
+                            self.clarification = nil
+                            text = ""
+                            statusMessage = nil
+                        }
+                        .disabled(isSaving)
+                    }
                     TextField(prompt, text: $text)
                         .textInputAutocapitalization(.sentences)
                         .submitLabel(.done)
@@ -84,7 +106,7 @@ struct WatchCaptureView: View {
                             ProgressView()
                                 .frame(maxWidth: .infinity)
                         } else {
-                            Label(queuedPayload == nil ? "Enviar" : "Reintentar", systemImage: "paperplane.fill")
+                            Label(queuedPayload == nil ? (clarification == nil ? "Enviar" : "Revisar") : "Reintentar", systemImage: "paperplane.fill")
                                 .frame(maxWidth: .infinity)
                         }
                     }
@@ -233,6 +255,7 @@ struct WatchCaptureView: View {
 
     @MainActor
     private func openDistinctDraft() {
+        clarification = nil
         queuedPayload = nil
         queuedIsSending = false
         text = ""
@@ -340,7 +363,7 @@ struct WatchCaptureView: View {
         let isInitialCapture = !userConfirmation && !userCancellation
         let retryMode: CaptureRetryMode = action == .grocery && isInitialCapture && queuedPayload != nil
             ? .manualGroceryRecovery : .standard
-        let newPayload = factory.makePayload(
+        let fresh = factory.makePayload(
             kind: action,
             text: capturedText,
             requestWrite: action.requestsLiveWrite,
@@ -349,6 +372,7 @@ struct WatchCaptureView: View {
             confirmationToken: confirmationToken,
             operationID: operationID
         )
+        let newPayload = clarification?.amending(fresh) ?? fresh
         var payload = isInitialCapture ? (queuedPayload ?? newPayload) : newPayload
         let outbox = FileOutboxStore(fileURL: outboxURL)
 
@@ -390,6 +414,14 @@ struct WatchCaptureView: View {
 
             queuedPayload = nil
             queuedIsSending = false
+            showExpenseDetails = false
+            clarification = ExpenseClarification(payload: payload, response: response)
+            if let clarification {
+                text = clarification.text
+                statusMessage = nil
+                WKInterfaceDevice.current().play(.notification)
+                return
+            }
             if userCancellation {
                 guard
                     let operationID,
@@ -502,7 +534,11 @@ struct WatchCaptureView: View {
                     && [.pending, .failed, .sending].contains($0.status)
                     && !$0.payload.context.userConfirmation && $0.payload.context.userCancellation != true
             }) else {
-                if pendingExpenseConfirmation == nil,
+                if action == .expense, pendingExpenseConfirmation == nil, text.isEmpty,
+                   let draft = ExpenseClarification.latest(in: items) {
+                    clarification = draft
+                    text = draft.text
+                } else if pendingExpenseConfirmation == nil,
                    let cancellation = items.last(where: {
                        $0.payload.route == action.route && $0.payload.context.userCancellation == true
                            && $0.cancellationMayHaveBeenSent == true && [.pending, .failed, .sending].contains($0.status)

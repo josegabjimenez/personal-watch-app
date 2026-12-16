@@ -96,19 +96,22 @@ public struct ExpenseConfirmationSummary: Codable, Equatable, Sendable {
     public var sourceName: String
     public var categoryName: String
     public var budgetName: String
+    public var date: String?
 
     public init(
         amountCOP: Int,
         description: String,
         sourceName: String,
         categoryName: String,
-        budgetName: String
+        budgetName: String,
+        date: String? = nil
     ) {
         self.amountCOP = amountCOP
         self.description = description
         self.sourceName = sourceName
         self.categoryName = categoryName
         self.budgetName = budgetName
+        self.date = date
     }
 
     enum CodingKeys: String, CodingKey {
@@ -117,6 +120,7 @@ public struct ExpenseConfirmationSummary: Codable, Equatable, Sendable {
         case sourceName = "source_name"
         case categoryName = "category_name"
         case budgetName = "budget_name"
+        case date
     }
 }
 

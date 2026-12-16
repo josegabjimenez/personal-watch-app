@@ -347,10 +347,29 @@ final class PersonalWatchAppWatchUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Estado del envío: Por verificar"].exists)
     }
 
+    func testExpenseClarificationPreservesTextWithoutConfirmation() {
+        launch(scenario: "expense_clarification")
+        enterCapture("expense", text: "27 mil en tienda")
+        app.buttons["capture.send"].tap()
+        for attempt in 0...1 {
+            if attempt == 1 {
+                relaunch()
+                openCapture("expense")
+            }
+            let prompt = app.staticTexts["expense.clarification"]
+            XCTAssertTrue(prompt.waitForExistence(timeout: 5))
+            XCTAssertEqual(prompt.label, "¿Qué compraste?")
+            waitForValue("27 mil en tienda", in: app.textFields["capture.text"])
+            XCTAssertTrue(app.textFields["capture.text"].isEnabled)
+            XCTAssertFalse(app.buttons["expense.confirm"].exists)
+        }
+    }
+
     func testExpensePreviewNeedsExplicitConfirmationAndCommitsOnce() {
         launch()
         requestExpensePreview()
-        for text in ["$45.000 COP", "Uber", "Efectivo", "Transporte · Movilidad"] {
+        XCTAssertFalse(app.staticTexts["Transporte · Movilidad"].exists)
+        for text in ["$45.000 COP", "Uber", "Efectivo"] {
             let value = app.staticTexts[text]
             reveal(value)
             XCTAssertTrue(value.exists, text)

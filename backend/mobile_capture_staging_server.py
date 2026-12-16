@@ -38,6 +38,10 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+# The standalone Gasto package embeds a historical reminder module without
+# this exception. A missing attribute must not mask an expense timeout.
+REMINDER_PENDING_ERRORS = getattr(reminder_capture, "ReminderOccurrencesPending", ())
+
 DEFAULT_HERMES_HOME = Path(os.getenv("HERMES_HOME", str(Path.home() / ".hermes")))
 DEFAULT_SECRET_FILE = DEFAULT_HERMES_HOME / "mobile-capture-v1-secret.txt"
 DEFAULT_LEDGER_PATH = Path(__file__).resolve().parent / "data" / "mobile_capture_ledger.sqlite"
@@ -898,6 +902,7 @@ def request_expense_confirmation(
         ),
         confirmation={
             "amount_cop": expense_plan["amount_cop"],
+            "date": expense_plan.get("date"),
             "currency_code": "COP",
             "description": description,
             "source_name": source_name,
@@ -1696,7 +1701,7 @@ def execute_reminder_capture(
         return reminder_capture.execute(payload, cfg, now=reminder_dispatch_now)
     except reminder_capture.ReminderConflict:
         raise WriteExecutionError("request_id_conflict") from None
-    except reminder_capture.ReminderOccurrencesPending:
+    except REMINDER_PENDING_ERRORS:
         raise
     except reminder_capture.ReminderRetryable as error:
         code = "reminder_configuration_pending" if str(error) in {"reminder_budget_pending", "reminder_configuration_unavailable", "reminder_authorization_pending"} else "reminder_pending_retry"
@@ -1937,7 +1942,7 @@ class MobileCaptureHandler(BaseHTTPRequestHandler):
                 conn.commit()
             json_response(self, HTTPStatus.SERVICE_UNAVAILABLE, pending)
             return
-        except reminder_capture.ReminderOccurrencesPending as error:
+        except REMINDER_PENDING_ERRORS as error:
             # Keep the original request claim in processing for the next retry.
             json_response(self, HTTPStatus.BAD_GATEWAY, error.response)
             return

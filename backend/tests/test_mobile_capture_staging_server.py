@@ -1182,8 +1182,8 @@ class MobileCaptureStagingServerTests(unittest.TestCase):
             "intent": "expense",
             "decision": "needs_confirmation",
             "transaction_kind": "cash_expense",
-            "question": "¿Qué categoría y presupuesto existentes debo usar?",
-            "error": "unknown_category_or_budget",
+            "question": "¿Qué producto o servicio pagaste?",
+            "error": "unknown_purpose",
         }
         with mock.patch.object(srv, "run_expense_helper", return_value=preflight) as helper:
             response = srv.execute_capture(payload, cfg)

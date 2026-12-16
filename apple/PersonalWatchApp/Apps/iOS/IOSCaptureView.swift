@@ -8,6 +8,7 @@ struct IOSCaptureView: View {
 
     @AppStorage("hermes.pseudonymousDeviceID") private var deviceID = ""
     @State private var text = ""
+    @State private var clarification: ExpenseClarification?
     @State private var statusMessage: String?
     @State private var isBusy = false
     @State private var pending: PendingExpense?
@@ -33,8 +34,9 @@ struct IOSCaptureView: View {
                     LabeledContent("Importe", value: "$\(pending.summary.amountCOP.formatted(.number.locale(Locale(identifier: "es_CO")))) COP")
                     LabeledContent("Concepto", value: pending.summary.description)
                     LabeledContent("Cuenta", value: pending.summary.sourceName)
-                    LabeledContent("Categoría", value: pending.summary.categoryName)
-                    LabeledContent("Presupuesto", value: pending.summary.budgetName)
+                    if let date = pending.summary.date {
+                        LabeledContent("Fecha", value: date)
+                    }
 
                     Button("Registrar gasto") {
                         Task { await confirm(pending) }
@@ -47,9 +49,24 @@ struct IOSCaptureView: View {
                     }
                     .accessibilityIdentifier("expense.cancel")
                     .disabled(isBusy)
+                    DisclosureGroup("Detalles") {
+                        LabeledContent("Categoría", value: pending.summary.categoryName)
+                        LabeledContent("Presupuesto", value: pending.summary.budgetName)
+                    }
+                    .accessibilityIdentifier("expense.details")
                 }
             } else {
                 Section(action.title) {
+                    if let clarification, queuedPayload == nil {
+                        Text(clarification.question)
+                            .accessibilityIdentifier("expense.clarification")
+                        Button("Nuevo gasto") {
+                            self.clarification = nil
+                            text = ""
+                            statusMessage = nil
+                        }
+                        .disabled(isBusy)
+                    }
                     TextField(prompt, text: $text)
                         .accessibilityIdentifier("capture.text")
                         .disabled(queuedPayload != nil || isBusy || deliveryInFlight)
@@ -228,6 +245,7 @@ struct IOSCaptureView: View {
 
     @MainActor
     private func openDistinctDraft() {
+        clarification = nil
         queuedPayload = nil
         deliveryInFlight = false
         text = ""
@@ -271,7 +289,8 @@ struct IOSCaptureView: View {
         guard !capturedText.isEmpty else { return }
         let retryMode: CaptureRetryMode = action == .grocery && queuedPayload != nil
             ? .manualGroceryRecovery : .standard
-        let payload = queuedPayload ?? makePayload(text: capturedText)
+        let fresh = makePayload(text: capturedText)
+        let payload = queuedPayload ?? clarification?.amending(fresh) ?? fresh
         await submit(payload, retryMode: retryMode)
     }
 
@@ -320,6 +339,12 @@ struct IOSCaptureView: View {
             let response = try await delivery.deliver(payload: canonical, secret: credentials.secret, retryMode: retryMode)
             queuedPayload = nil
             deliveryInFlight = false
+            clarification = ExpenseClarification(payload: canonical, response: response)
+            if let clarification {
+                text = clarification.text
+                statusMessage = nil
+                return
+            }
             if response.status == "needs_confirmation",
                let operationID = response.operationID,
                let token = response.confirmationToken,
@@ -388,6 +413,9 @@ struct IOSCaptureView: View {
                 statusMessage = deliveryInFlight
                     ? "Envío anterior sin resultado · verifica el resultado antes de repetirlo"
                     : "Captura pendiente · el reintento conserva su identificador"
+            } else if action == .expense, text.isEmpty, let draft = ExpenseClarification.latest(in: items) {
+                clarification = draft
+                text = draft.text
             } else if let cancellation = items.last(where: {
                 $0.payload.route == action.route && $0.payload.context.userCancellation == true
                     && $0.cancellationMayHaveBeenSent == true && [.pending, .failed, .sending].contains($0.status)

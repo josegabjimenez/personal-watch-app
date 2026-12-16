@@ -311,6 +311,13 @@ private final class PersonalWatchSyntheticSession: URLSessioning {
                 body["plan"] = ["would_write": true, "side_effects": ["firefly.withdrawal.write"]]
                 body["external_ids"] = ["firefly_journal_id": "synthetic-journal"]
             } else {
+                if scenario == "expense_clarification" {
+                    body["status"] = "needs_input"
+                    body["write_committed"] = false
+                    body["question"] = "¿Qué compraste?"
+                    body["plan"] = ["would_write": false, "side_effects": []]
+                    return try response(body, status: 200, url: url)
+                }
                 if scenario == "expense_unsafe_preview", payload.capture.text == "45 mil en taxi" {
                     // Reproduce the disabled-domain HTTP 200 shape: a dry-run
                     // plan without a confirmation token for a live preview request.
